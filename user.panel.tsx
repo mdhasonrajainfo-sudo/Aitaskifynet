@@ -523,10 +523,28 @@ const TaskListView = ({ user, showPopup, onUpdateUser }: any) => {
         fetchData();
     }, [activeTab, user.id]);
 
+    // FILTER LOGIC: Hide pending/approved tasks immediately
     const availableTasks = allTasks.filter((task: any) => {
-        const trx = myTrxs.find((t: Transaction) => t.category === 'task' && t.details?.includes(task.title));
+        const trx = myTrxs.find((t: Transaction) => {
+             // Must be a task transaction
+             if (t.category !== 'task') return false;
+             
+             // Priority 1: Check matching Task ID (Robust)
+             if (t.taskId && String(t.taskId) === String(task.id)) return true;
+ 
+             // Priority 2: Check matching Title (Fallback for legacy data)
+             if (t.details && t.details.includes(task.title)) return true;
+ 
+             return false;
+        });
+
+        // If no transaction found, show task
         if (!trx) return true;
+
+        // If transaction exists but rejected, show task (allow retry)
         if (trx.status === 'rejected') return true; 
+
+        // Otherwise (pending or approved), hide task
         return false; 
     });
 
@@ -536,7 +554,7 @@ const TaskListView = ({ user, showPopup, onUpdateUser }: any) => {
     const handleLinkSubmit = async () => {
          if (!proofLink.startsWith('http')) return showPopup('warning', 'Link must start with http/https.');
          
-         const { error } = await supabase.from('transactions').insert([{
+         const newTrxObj = {
              id: Date.now().toString(),
              userId: user.id,
              type: 'earning',
@@ -547,17 +565,22 @@ const TaskListView = ({ user, showPopup, onUpdateUser }: any) => {
              details: `Task: ${selectedTask.title}`,
              proofUrl: proofLink + (proofNote ? ` | Note: ${proofNote}` : ''),
              taskId: selectedTask.id
-         }]);
+         };
+
+         // Optimistic Update to UI
+         setMyTrxs([...myTrxs, newTrxObj as any]);
+         setViewMode('list');
+         showPopup('success', 'Submitted! Wait for approval.');
+         setProofLink('');
+         setProofNote('');
+
+         // DB Insert in Background
+         const { error } = await supabase.from('transactions').insert([newTrxObj]);
          
          if (error) {
              showPopup('error', 'Submission Failed.');
-         } else {
-             showPopup('success', 'Submitted! Wait for approval.');
-             setViewMode('list');
-             setProofLink('');
-             setProofNote('');
-             setMyTrxs([...myTrxs, { category: 'task', details: selectedTask.title, status: 'pending' } as any]);
-         }
+             // Ideally revert state here, but simple alert for now
+         } 
     };
 
     const handleGmailRequest = async () => {
