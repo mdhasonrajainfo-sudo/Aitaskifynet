@@ -70,6 +70,8 @@ const defaultSettings = {
     gmailInstructionHtml: '<p>1. Create a fresh Gmail account.<br>2. Use the exact Name provided.<br>3. Set the password as provided.<br>4. Do not add recovery phone number.</p>',
     premiumCost: 500,
     premiumDesc: '<ul><li>Get 5% Commission on Referral Gmail Sells</li><li>Priority Withdrawals</li><li>Premium Badge</li><li>Access to Special Tasks</li></ul>',
+    withdrawConditionGmail: 2,
+    withdrawConditionPremiumRef: 1,
     withdrawPresets: [
         { tk: 3000, coins: 3000000 },
         { tk: 1200, coins: 1200000 },
@@ -373,6 +375,33 @@ const WithdrawView = ({ user, setView, showPopup, onUpdateUser }: any) => {
         if (number.length < 11) return showPopup('warning', 'Invalid wallet number');
         if (withdrawAmountTk < settings.minWithdraw) return showPopup('warning', `Minimum withdraw is ৳${settings.minWithdraw}`);
         if ((user.balanceFree || 0) < withdrawAmountCoins) return showPopup('error', 'Insufficient Coin Balance');
+
+        // --- NEW: Withdraw Condition Check (Roadmap) ---
+        const { count: gmailCount } = await supabase.from('transactions')
+            .select('*', { count: 'exact', head: true })
+            .eq('userId', user.id)
+            .eq('category', 'sell')
+            .eq('status', 'approved');
+
+        const { count: premiumRefCount } = await supabase.from('users')
+            .select('*', { count: 'exact', head: true })
+            .eq('uplineRefCode', user.refCode)
+            .eq('accountType', 'premium');
+
+        const reqGmail = settings.withdrawConditionGmail || 0;
+        const reqPrem = settings.withdrawConditionPremiumRef || 0;
+
+        // Logic: Must meet EITHER requirement (Gmail Sell OR Premium Ref)
+        // If both are 0, it means no restriction.
+        if (reqGmail > 0 || reqPrem > 0) {
+            const hasGmail = (gmailCount || 0) >= reqGmail;
+            const hasPrem = (premiumRefCount || 0) >= reqPrem;
+
+            if (!hasGmail && !hasPrem) {
+                 return showPopup('warning', `Roadmap Incomplete! You need ${reqGmail} Gmail Sells OR ${reqPrem} Premium Referrals to withdraw.`);
+            }
+        }
+        // -----------------------------------------------
 
         const updatedUser = { ...user, balanceFree: (user.balanceFree || 0) - withdrawAmountCoins };
         onUpdateUser(updatedUser);

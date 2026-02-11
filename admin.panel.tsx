@@ -911,7 +911,24 @@ const SettingsView = ({ settings, setSettings, saveSettings, notify }: any) => {
                     </div>
                 </div>
 
-                {/* Gmail Rates (NEW) */}
+                {/* Withdraw Conditions (NEW) */}
+                <div>
+                    <h4 className="text-xs font-extrabold text-orange-500 uppercase tracking-widest mb-4 border-b border-orange-100 pb-2">Withdraw Conditions (Roadmap)</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Required Gmail Sells</label>
+                            <input type="number" className={INPUT_BASE} value={settings.withdrawConditionGmail || 0} onChange={e => setSettings({...settings, withdrawConditionGmail: parseFloat(e.target.value)})}/>
+                            <p className="text-[10px] text-gray-400 mt-1">User must complete this many gmail sells OR...</p>
+                        </div>
+                        <div>
+                            <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Required Premium Referrals</label>
+                            <input type="number" className={INPUT_BASE} value={settings.withdrawConditionPremiumRef || 0} onChange={e => setSettings({...settings, withdrawConditionPremiumRef: parseFloat(e.target.value)})}/>
+                            <p className="text-[10px] text-gray-400 mt-1">...User must have this many premium referrals to withdraw.</p>
+                        </div>
+                    </div>
+                </div>
+
+                {/* Gmail Rates */}
                 <div>
                     <h4 className="text-xs font-extrabold text-orange-500 uppercase tracking-widest mb-4 border-b border-orange-100 pb-2">Gmail Rates</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1077,6 +1094,8 @@ export const AdminPanel = ({ user, onLogout }: { user: UserData, onLogout: () =>
               referralCommissionPercent: 5, 
               gmailRateFree: 12000,    
               gmailRatePremium: 13000, 
+              withdrawConditionGmail: 2, 
+              withdrawConditionPremiumRef: 1,
               withdrawPresets: [
                 { tk: 3000, coins: 3000000 },
                 { tk: 1200, coins: 1200000 },
@@ -1117,6 +1136,7 @@ export const AdminPanel = ({ user, onLogout }: { user: UserData, onLogout: () =>
       
       await supabase.from('transactions').update({ status: action }).eq('id', trxId);
       
+      // Handle Rejection Refund (Withdrawals)
       if (action === 'rejected' && trx.type === 'withdraw') {
           // Refund balance on reject
           const u = users.find(user => user.id === trx.userId);
@@ -1126,6 +1146,17 @@ export const AdminPanel = ({ user, onLogout }: { user: UserData, onLogout: () =>
               await supabase.from('users').update({ balanceFree: newBal }).eq('id', u.id);
               
               // Local update for UI
+              setUsers(users.map(user => user.id === u.id ? { ...user, balanceFree: newBal } : user));
+          }
+      }
+
+      // Handle Task Approval Balance Add
+      if (action === 'approved' && trx.category === 'task') {
+          const u = users.find(user => user.id === trx.userId);
+          if(u) {
+              const newBal = (u.balanceFree || 0) + Number(trx.amount);
+              await supabase.from('users').update({ balanceFree: newBal }).eq('id', u.id);
+              // Local update
               setUsers(users.map(user => user.id === u.id ? { ...user, balanceFree: newBal } : user));
           }
       }
